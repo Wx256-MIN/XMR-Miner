@@ -4,7 +4,7 @@ name: RandomX CPU Miner
 tagline: XMRig CPU mining for Monero, Tari, Zephyr and Zecnero
 icon: https://raw.githubusercontent.com/Wx256-MIN/XMR-Miner/main/wx256-xmr-miner/dashboard/favicon.svg
 category: finance
-version: "0.4.20"
+version: "0.4.21"
 port: 8099
 description: >-
   CPU RandomX miner for UmbrelOS powered by XMRig and xmrig-zecnero, with support for
@@ -18,6 +18,6 @@ repo: https://github.com/Wx256-MIN/XMR-Miner
 support: https://github.com/Wx256-MIN/XMR-Miner/issues
 gallery: []
 releaseNotes: >-
-  Add Zecnero (ZMR, rx/zecnero2) support via xmrig-zecnero and remove hardcoded /dev/cpu/*/msr device mappings so installation works across all Umbrel hosts.
+  Fix Zecnero (ZMR) network difficulty display to match Explorer/pool PoWLimit difficulty while preserving hash-target Best/Network ratio and block-candidate checks, and prevent stale cross-coin network cache on coin switches.
 dependencies: []
 path: ""

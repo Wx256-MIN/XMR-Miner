@@ -53,7 +53,7 @@ main{max-width:1050px;margin:auto;padding:28px}
 </div>
 <div class="grid">
 <div class="card"><div class="label">Best Share Difficulty</div><div id="blockBestDiff" class="value">—</div></div>
-<div class="card"><div class="label">Network Difficulty</div><div id="blockNetworkDiff" class="value">—</div></div>
+<div class="card"><div class="label">Network Difficulty</div><div id="blockNetworkDiff" class="value">—</div><div id="blockNetworkSub" class="ratio hidden"></div></div>
 <div class="card"><div class="label">Network Height</div><div id="blockHeight" class="value">—</div></div>
 <div class="card"><div class="label">PoW Algorithm</div><div id="blockAlgo" class="value">RandomX</div></div>
 </div>
@@ -198,12 +198,14 @@ function renderStats(x){
   $("tab-best").classList.remove("hidden");$("tab-block").classList.remove("hidden");
   $("status").textContent=x.running?"Mining":"Miner offline";$("status").style.background=x.running?"#183b28":"#4a1d24";
   $("hash").textContent=fmtHash(x.hashrate);$("accepted").textContent=x.accepted??"—";$("rejected").textContent=x.rejected??"—";$("uptime").textContent=fmtTime(x.uptime);$("workerName").textContent=x.worker||"configured worker";$("poolName").textContent=x.pool||"Configured pool";
+  const blockTargetDiff=Number.isFinite(x.network_block_difficulty)&&x.network_block_difficulty>0?x.network_block_difficulty:x.network_difficulty;
+  const hasHashTarget=Number.isFinite(blockTargetDiff)&&Number.isFinite(x.network_difficulty)&&Math.abs(blockTargetDiff-x.network_difficulty)>1;
   $("bestDiff").textContent=fmtDiff(x.best_diff);$("bestDiffRaw").textContent=Number.isFinite(x.best_diff)?x.best_diff.toLocaleString()+" raw difficulty":"—";$("poolDiff").textContent=fmtDiff(x.pool_diff);$("networkDiff").textContent=fmtDiff(x.network_difficulty);
   $("networkAlgo").textContent=algoDisplay;
   $("networkAlgoSub").textContent=meta.name+" • "+algoCode;
-  $("networkUpdated").textContent=x.network_live?("Live • "+sourceLabel+" • updated "+new Date((x.network_updated_at||0)*1000).toLocaleTimeString()):meta.networkUnavailable;
-  $("bestRatio").textContent=Number.isFinite(x.best_diff)&&Number.isFinite(x.network_difficulty)&&x.network_difficulty>0?(x.best_diff/x.network_difficulty*100).toFixed(4)+"%":"—";
-  $("blockBestDiff").textContent=fmtDiff(x.best_diff);$("blockNetworkDiff").textContent=fmtDiff(x.network_difficulty);$("blockHeight").textContent=Number.isFinite(x.network_height)?x.network_height.toLocaleString():"—";
+  $("networkUpdated").textContent=x.network_live?((hasHashTarget?fmtDiff(blockTargetDiff)+" hashes/block • ":"")+"Live • "+sourceLabel+" • updated "+new Date((x.network_updated_at||0)*1000).toLocaleTimeString()):meta.networkUnavailable;
+  $("bestRatio").textContent=Number.isFinite(x.best_diff)&&Number.isFinite(blockTargetDiff)&&blockTargetDiff>0?(x.best_diff/blockTargetDiff*100).toFixed(4)+"%":"—";
+  $("blockBestDiff").textContent=fmtDiff(x.best_diff);$("blockNetworkDiff").textContent=fmtDiff(x.network_difficulty);$("blockNetworkSub").textContent=hasHashTarget?(fmtDiff(blockTargetDiff)+" hashes/block"):"";$("blockNetworkSub").classList.toggle("hidden",!hasHashTarget);$("blockHeight").textContent=Number.isFinite(x.network_height)?x.network_height.toLocaleString():"—";
   $("blockAlgo").textContent=algoDisplay;
   const found=!!x.block_candidate;
   $("blockCard").className="card wide "+(found?"found":"notfound");

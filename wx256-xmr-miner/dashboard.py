@@ -66,6 +66,7 @@ DEFAULT_NETWORK_SOURCES = {
 }
 
 DEFAULT_COIN = "xmr"
+ZMR_POW_LIMIT_HASHES = (1 << 32) / 0x7FFFF
 
 miner_lock = threading.Lock()
 miner_process = None
@@ -73,7 +74,7 @@ miner_engine = "xmrig"
 miner_log_lock = threading.Lock()
 miner_logs = []
 MAX_MINER_LOG_LINES = 400
-network_cache = {"ts": 0.0, "data": {}}
+network_cache = {"ts": 0.0, "coin": None, "data": {}}
 network_lock = threading.Lock()
 
 
@@ -494,10 +495,18 @@ def fetch_zmr_network(cfg=None):
     try:
         data = fetch_json("https://explorer.zecnero.org/api/v1/difficulty", timeout=8)
         if isinstance(data, dict):
-            difficulty = parse_positive_number(data.get("expected_hashes_per_block"))
+            # Explorer/pool UIs display PoWLimit difficulty (~500k), while xmrig-zecnero
+            # measures share difficulty in expected hashes (expected_hashes_per_block).
+            block_difficulty = parse_positive_number(data.get("expected_hashes_per_block"))
+            difficulty = parse_positive_number(data.get("difficulty"))
+            if difficulty is None and block_difficulty is not None:
+                difficulty = block_difficulty / ZMR_POW_LIMIT_HASHES
+            if block_difficulty is None and difficulty is not None:
+                block_difficulty = difficulty * ZMR_POW_LIMIT_HASHES
             if difficulty is not None:
                 return {
                     "difficulty": difficulty,
+                    "block_difficulty": block_difficulty,
                     "height": data.get("height"),
                     "algo": "rx/zecnero2",
                     "source": "zecnero-explorer",
@@ -510,10 +519,11 @@ def fetch_zmr_network(cfg=None):
         if isinstance(data, dict):
             network = data.get("network")
             if isinstance(network, dict):
-                difficulty = parse_positive_number(network.get("difficulty"))
-                if difficulty is not None:
+                block_difficulty = parse_positive_number(network.get("difficulty"))
+                if block_difficulty is not None:
                     return {
-                        "difficulty": difficulty,
+                        "difficulty": block_difficulty / ZMR_POW_LIMIT_HASHES,
+                        "block_difficulty": block_difficulty,
                         "height": network.get("height"),
                         "algo": "rx/zecnero2",
                         "source": "zecnero-pool",
@@ -524,9 +534,9 @@ def fetch_zmr_network(cfg=None):
     return None
 
 
-def fetch_network():
-    cfg = load_config()
-    coin = get_coin_config(cfg)
+def fetch_network(coin=None, cfg=None):
+    cfg = cfg or load_config()
+    coin = coin or get_coin_config(cfg)
     if coin == "tari":
         return fetch_tari_network(cfg)
     if coin == "zeph":
@@ -556,24 +566,31 @@ def fetch_network():
 
 def refresh_network(force=False):
     global network_cache
+    cfg = load_config()
+    coin = get_coin_config(cfg)
     now = time.time()
 
     with network_lock:
         if (
             not force
             and network_cache["data"]
+            and network_cache.get("coin") == coin
             and now - network_cache["ts"] < NETWORK_CACHE_SECONDS
         ):
             return network_cache["data"]
 
-    data = fetch_network()
+    data = fetch_network(coin, cfg)
     if data is not None:
         with network_lock:
-            network_cache = {"ts": time.time(), "data": data}
-            return data
+            if get_coin_config(load_config()) == coin:
+                network_cache = {"ts": time.time(), "coin": coin, "data": data}
+                return data
+            return {}
 
     with network_lock:
-        return network_cache["data"]
+        if network_cache.get("coin") == coin:
+            return network_cache["data"]
+        return {}
 
 
 def network_refresh_loop():
@@ -586,9 +603,9 @@ def network_refresh_loop():
 
 
 def get_network():
-    cfg = load_config()
+    coin = get_coin_config(load_config())
     with network_lock:
-        cached = network_cache["data"]
+        cached = network_cache["data"] if network_cache.get("coin") == coin else {}
         age = time.time() - network_cache["ts"]
 
     if cached and age < NETWORK_CACHE_SECONDS:
@@ -639,6 +656,7 @@ def get_stats():
         pool_diff = results.get("diff_current")
 
     network_diff = network.get("difficulty")
+    network_block_diff = network.get("block_difficulty") or network_diff
     network_height = network.get("height")
     network_algo = network.get("algo") or coin_cfg["algorithm"]
 
@@ -648,9 +666,9 @@ def get_stats():
     block_candidate = (
         coin in ("xmr", "zmr")
         and isinstance(best_diff, (int, float))
-        and isinstance(network_diff, (int, float))
-        and network_diff > 0
-        and best_diff >= network_diff
+        and isinstance(network_block_diff, (int, float))
+        and network_block_diff > 0
+        and best_diff >= network_block_diff
     )
 
     return {
@@ -668,6 +686,7 @@ def get_stats():
         "pool_diff": pool_diff,
         "best_diff": best_diff,
         "network_difficulty": network_diff,
+        "network_block_difficulty": network_block_diff,
         "network_algorithm": network_algo,
         "network_height": network_height,
         "network_updated_at": network_updated_at if network else None,
@@ -806,6 +825,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             with network_lock:
                 network_cache["ts"] = 0.0
+                network_cache["coin"] = None
                 network_cache["data"] = {}
 
             try:
