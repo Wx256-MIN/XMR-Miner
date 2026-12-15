@@ -11,7 +11,7 @@ main{max-width:1050px;margin:auto;padding:28px}
 <body><main>
 <div class="top"><div class="brand"><img class="logo" src="/favicon.svg"><div><h1 style="margin:0">RandomX CPU Miner</h1><div id="coinSubtitle" class="muted">Monero CPU mining • RandomX • XMRig</div></div></div><div id="status" class="badge">Checking…</div></div>
 
-<section id="setup" class="card hidden"><h2 style="margin-top:0">Miner setup</h2><p class="muted">Configure XMRig for Monero, Tari, or Zephyr RandomX-family mining. Configuration is saved locally on your Umbrel.</p><label>Coin / payout target</label><select id="coin" onchange="updateCoinLabels()" style="width:100%;box-sizing:border-box;padding:11px 12px;margin:6px 0 12px;border-radius:9px;border:1px solid #303745;background:#0f131b;color:#fff"><option value="xmr">Monero (XMR) — RandomX</option><option value="tari">Tari (XTM) — RandomXT</option><option value="zeph">Zephyr (ZEPH) — RandomX</option></select><label>Pool URL</label><input id="pool" placeholder="pool.example.com:3333"><label id="walletLabel">Monero wallet address</label><input id="wallet" placeholder="4... or 8..."><label id="workerLabel">Worker name</label><input id="worker" value="umbrel"><label>CPU threads <span class="muted">(0 = automatic)</span></label><input id="threads" type="number" min="0" value="0"><div id="donateRow"><label>Donation level %</label><input id="donate" type="number" min="0" value="1"></div><button onclick="save()">Save & Start Mining</button><p id="message"></p></section>
+<section id="setup" class="card hidden"><h2 style="margin-top:0">Miner setup</h2><p class="muted">Configure RandomX-family CPU mining for Monero, Tari, Zephyr (XMRig), or Zecnero (xmrig-zecnero). Configuration is saved locally on your Umbrel.</p><label>Coin / payout target</label><select id="coin" onchange="onCoinChange()" style="width:100%;box-sizing:border-box;padding:11px 12px;margin:6px 0 12px;border-radius:9px;border:1px solid #303745;background:#0f131b;color:#fff"><option value="xmr">Monero (XMR) — RandomX</option><option value="tari">Tari (XTM) — RandomXT</option><option value="zeph">Zephyr (ZEPH) — RandomX</option><option value="zmr">Zecnero (ZMR) — RandomX (rx/zecnero2)</option></select><label>Pool URL</label><input id="pool" placeholder="pool.example.com:3333"><label id="walletLabel">Monero wallet address</label><input id="wallet" placeholder="4... or 8..."><label id="workerLabel">Worker name</label><input id="worker" value="umbrel"><label>CPU threads <span class="muted">(0 = automatic)</span></label><input id="threads" type="number" min="0" value="0"><div id="donateRow"><label>Donation level % <span id="donateHint" class="muted"></span></label><input id="donate" type="number" min="0" value="1" oninput="donateEdited=true"></div><button onclick="save()">Save & Start Mining</button><p id="message"></p></section>
 
 <section id="dashboard" class="hidden">
 <div class="tabs"><button id="tab-overview" class="tab active" onclick="showTab('overview')">Overview</button><button id="tab-best" class="tab" onclick="showTab('best')">Best Diff</button><button id="tab-block" class="tab" onclick="showTab('block')">Block Found</button></div>
@@ -42,7 +42,7 @@ main{max-width:1050px;margin:auto;padding:28px}
 <div class="card"><div class="label">PoW Algorithm</div><div id="networkAlgo" class="value">RandomX</div><div id="networkAlgoSub" class="ratio">Monero • rx/0</div></div>
 <div class="card"><div class="label">Best / Network</div><div id="bestRatio" class="value">—</div></div>
 </div>
-<div class="card wide note"><b>Best Diff</b> is the highest share difficulty reported by XMRig. For Tari, network difficulty is read from Kryptex XTM-RX. For ZEPH, network difficulty is read from the Kryptex ZEPH difficulty source.</div>
+<div class="card wide note"><b>Best Diff</b> is the highest share difficulty reported by the miner. Network difficulty is read from the XMRig API for Monero, Kryptex XTM-RX for Tari, Kryptex ZEPH for Zephyr, and the Zecnero Explorer (with Zecnero Pool fallback) for Zecnero (ZMR).</div>
 </div>
 
 <div id="panel-block" class="hidden">
@@ -57,7 +57,7 @@ main{max-width:1050px;margin:auto;padding:28px}
 <div class="card"><div class="label">Network Height</div><div id="blockHeight" class="value">—</div></div>
 <div class="card"><div class="label">PoW Algorithm</div><div id="blockAlgo" class="value">RandomX</div></div>
 </div>
-<div class="card wide note">This dashboard can identify a <b>block-level share candidate</b> when the best share difficulty reaches the current network difficulty. Final block confirmation still comes from the mining pool or a Monero node; the XMRig local API reports miner statistics rather than pool-confirmed block events.</div>
+<div class="card wide note">This dashboard can identify a <b>block-level share candidate</b> when the best share difficulty reaches the current network difficulty (supported for Monero and Zecnero). Final block confirmation still comes from the mining pool or coin node; the miner local API reports miner statistics rather than pool-confirmed block events.</div>
 </div>
 </div>
 </section>
@@ -70,29 +70,145 @@ function fmtDiff(n){if(!Number.isFinite(n))return"—";const u=["","k","M","G","
 function fmtTime(s){if(!Number.isFinite(s))return"—";s=Math.floor(s);let d=Math.floor(s/86400);s%=86400;let h=Math.floor(s/3600);s%=3600;let m=Math.floor(s/60);return(d?d+"d ":"")+(h?h+"h ":"")+(m?m+"m ":"")+s+"s"}
 function showTab(tab){currentTab=tab;["overview","best","block"].forEach(t=>{$("panel-"+t).classList.toggle("hidden",t!==tab);$("tab-"+(t==="best"?"best":t==="block"?"block":"overview")).classList.toggle("active",t===tab)})}
 async function api(url,opt){const r=await fetch(url,opt);if(!r.ok)throw Error("HTTP "+r.status);return await r.json()}
+const COIN_META={
+  xmr:{
+    name:"Monero",
+    walletLabel:"Monero wallet address",
+    walletPlaceholder:"4... or 8...",
+    poolPlaceholder:"pool.example.com:3333",
+    subtitle:"Monero CPU mining • RandomX • XMRig",
+    logSubtitle:"Live XMRig output",
+    algoName:"RandomX",
+    algoCode:"rx/0",
+    networkSourceLabel:"XMRig API",
+    networkUnavailable:"Network data unavailable",
+    defaultDonate:1,
+    donateHint:"",
+    blockUnsupportedReason:null
+  },
+  tari:{
+    name:"Tari",
+    walletLabel:"Tari wallet address",
+    walletPlaceholder:"Tari XTM address",
+    poolPlaceholder:"pool.example.com:PORT",
+    subtitle:"Tari CPU mining • RandomXT • XMRig",
+    logSubtitle:"Live XMRig output",
+    algoName:"RandomX (RandomXT)",
+    algoCode:"rx/0",
+    networkSourceLabel:"Kryptex XTM-RX",
+    networkUnavailable:"Network difficulty source unavailable",
+    defaultDonate:1,
+    donateHint:"",
+    blockUnsupportedReason:"Tari block-level confirmation requires Tari pool/base-node data. This dashboard does not infer it from Monero network difficulty."
+  },
+  zeph:{
+    name:"Zephyr",
+    walletLabel:"Zephyr wallet address",
+    walletPlaceholder:"ZEPH wallet address",
+    poolPlaceholder:"pool.example.com:3333",
+    subtitle:"Zephyr CPU mining • RandomX • XMRig",
+    logSubtitle:"Live XMRig output",
+    algoName:"RandomX",
+    algoCode:"rx/0",
+    networkSourceLabel:"Kryptex ZEPH",
+    networkUnavailable:"Network difficulty source unavailable",
+    defaultDonate:1,
+    donateHint:"",
+    blockUnsupportedReason:null
+  },
+  zmr:{
+    name:"Zecnero",
+    walletLabel:"Zecnero wallet address",
+    walletPlaceholder:"nu1... (or pool account)",
+    poolPlaceholder:"pool.zecnero.org:3333",
+    subtitle:"Zecnero CPU mining • RandomX (rx/zecnero2) • xmrig-zecnero",
+    logSubtitle:"Live xmrig-zecnero output",
+    algoName:"RandomX (rx/zecnero2)",
+    algoCode:"rx/zecnero2",
+    networkSourceLabel:"Zecnero Explorer",
+    networkUnavailable:"Network difficulty source unavailable",
+    defaultDonate:0,
+    donateHint:"(0% recommended for Zecnero)",
+    blockUnsupportedReason:null
+  }
+};
+const NETWORK_SOURCE_LABELS={
+  "xmrig-network-api":"XMRig API",
+  "kryptex-page":"Kryptex XTM-RX",
+  "kryptex-zeph-chart":"Kryptex ZEPH",
+  "zecnero-explorer":"Zecnero Explorer",
+  "zecnero-pool":"Zecnero Pool"
+};
+const ALGO_LABELS={
+  "rx/0":"RandomX",
+  "rx/zecnero2":"RandomX (rx/zecnero2)"
+};
+let savedConfig={};
+let donateEdited=false;
 function updateCoinLabels(){
   const coin=$("coin").value;
-  const tari=coin==="tari",zeph=coin==="zeph";
+  const meta=COIN_META[coin]||COIN_META.xmr;
   $("workerLabel").textContent="Worker name";
-  $("walletLabel").textContent=tari?"Tari wallet address":zeph?"Zephyr wallet address":"Monero wallet address";
-  $("wallet").placeholder=tari?"Tari XTM address":zeph?"ZEPH wallet address":"4... or 8...";
-  $("coinSubtitle").textContent=tari?"Tari CPU mining • RandomXT • XMRig":zeph?"Zephyr CPU mining • RandomX • XMRig":"Monero CPU mining • RandomX • XMRig";
-  $("pool").placeholder=tari?"pool.example.com:PORT":"pool.example.com:3333";
+  $("walletLabel").textContent=meta.walletLabel;
+  $("wallet").placeholder=meta.walletPlaceholder;
+  $("coinSubtitle").textContent=meta.subtitle;
+  $("pool").placeholder=meta.poolPlaceholder;
+  $("donateHint").textContent=meta.donateHint||"";
+}
+function onCoinChange(){
+  const coin=$("coin").value;
+  const meta=COIN_META[coin]||COIN_META.xmr;
+  updateCoinLabels();
+  if(!donateEdited){
+    if(savedConfig.coin===coin&&savedConfig.donate_level!==undefined&&savedConfig.donate_level!==null){
+      $("donate").value=savedConfig.donate_level;
+    }else{
+      $("donate").value=meta.defaultDonate;
+    }
+  }
 }
 async function boot(){try{const x=await api("/api/config");if(!x.configured){showSetup();return}$("dashboard").classList.remove("hidden");refresh()}catch(e){$("status").textContent="Dashboard error"}}
-function showSetup(){$("setup").classList.remove("hidden");$("dashboard").classList.add("hidden");api("/api/config").then(x=>{const c=x.config||{};$("coin").value=c.coin||"xmr";$("pool").value=c.pool||"";$("wallet").value="";$("worker").value=c.worker||"umbrel";$("threads").value=c.threads??0;$("donate").value=c.donate_level??1;updateCoinLabels()})}
+function showSetup(){
+  $("setup").classList.remove("hidden");
+  $("dashboard").classList.add("hidden");
+  donateEdited=false;
+  api("/api/config").then(x=>{
+    const c=x.config||{};
+    savedConfig=c;
+    const coin=COIN_META[c.coin]?c.coin:"xmr";
+    const meta=COIN_META[coin];
+    $("coin").value=coin;
+    $("pool").value=c.pool||"";
+    $("wallet").value="";
+    $("worker").value=c.worker||"umbrel";
+    $("threads").value=c.threads??0;
+    $("donate").value=(c.donate_level!==undefined&&c.donate_level!==null)?c.donate_level:meta.defaultDonate;
+    updateCoinLabels();
+  });
+}
 async function save(){const msg=$("message");msg.textContent="Saving…";try{const x=await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({coin:$("coin").value,pool:$("pool").value,wallet:$("wallet").value,worker:$("worker").value,threads:$("threads").value,donate_level:$("donate").value})});if(!x.ok)throw Error(x.message);msg.className="ok";msg.textContent=x.message;$("setup").classList.add("hidden");$("dashboard").classList.remove("hidden");refresh()}catch(e){msg.className="error";msg.textContent=e.message}}
 async function stop(){await api("/api/stop",{method:"POST"});$("status").textContent="Stopped";$("status").style.background="#4a1d24"}
 function renderStats(x){
-const tari=x.coin==="tari",zeph=x.coin==="zeph";
-$("coinSubtitle").textContent=tari?"Tari CPU mining • RandomXT • XMRig":zeph?"Zephyr CPU mining • RandomX • XMRig":"Monero CPU mining • RandomX • XMRig";
-$("minerLogSubtitle").textContent="Live XMRig output";
-$("tab-best").classList.remove("hidden");$("tab-block").classList.remove("hidden");
-$("status").textContent=x.running?"Mining":"Miner offline";$("status").style.background=x.running?"#183b28":"#4a1d24";
-$("hash").textContent=fmtHash(x.hashrate);$("accepted").textContent=x.accepted??"—";$("rejected").textContent=x.rejected??"—";$("uptime").textContent=fmtTime(x.uptime);$("workerName").textContent=x.worker||"configured worker";$("poolName").textContent=x.pool||"Configured pool";
-$("bestDiff").textContent=fmtDiff(x.best_diff);$("bestDiffRaw").textContent=Number.isFinite(x.best_diff)?x.best_diff.toLocaleString()+" raw difficulty":"—";$("poolDiff").textContent=fmtDiff(x.pool_diff);$("networkDiff").textContent=fmtDiff(x.network_difficulty);$("networkAlgo").textContent=tari?"RandomX (RandomXT)":(x.network_algorithm==="rx/0"?"RandomX":(x.network_algorithm||"RandomX"));$("networkAlgoSub").textContent=tari?"Tari • rx/0":zeph?"Zephyr • rx/0":"Monero • rx/0";$("networkUpdated").textContent=x.network_live?("Live • "+(tari?"Kryptex XTM-RX":zeph?"Kryptex ZEPH":"XMRig API")+" • updated "+new Date((x.network_updated_at||0)*1000).toLocaleTimeString()):((tari||zeph)?"Network difficulty source unavailable":"Network data unavailable");$("bestRatio").textContent=Number.isFinite(x.best_diff)&&Number.isFinite(x.network_difficulty)&&x.network_difficulty>0?(x.best_diff/x.network_difficulty*100).toFixed(4)+"%":"—";
-$("blockBestDiff").textContent=fmtDiff(x.best_diff);$("blockNetworkDiff").textContent=fmtDiff(x.network_difficulty);$("blockHeight").textContent=Number.isFinite(x.network_height)?x.network_height.toLocaleString():"—";$("blockAlgo").textContent=tari?"RandomX (RandomXT)":(x.network_algorithm==="rx/0"?"RandomX":(x.network_algorithm||"RandomX"));
-const found=!!x.block_candidate;$("blockCard").className="card wide "+(found?"found":"notfound");$("blockStatus").textContent=found?"BLOCK CANDIDATE DETECTED":"NO BLOCK FOUND";$("blockReason").textContent=tari?"Tari block-level confirmation requires Tari pool/base-node data. This dashboard does not infer it from Monero network difficulty.":(found?"Best share difficulty has reached or exceeded the current network difficulty. Confirm the block on your pool/node.":"Waiting for a share at or above the current network difficulty.");
+  const meta=COIN_META[x.coin]||COIN_META.xmr;
+  const algoDisplay=(x.network_algorithm&&x.network_algorithm!==meta.algoCode)?(ALGO_LABELS[x.network_algorithm]||x.network_algorithm):meta.algoName;
+  const algoCode=x.network_algorithm||meta.algoCode;
+  const sourceLabel=NETWORK_SOURCE_LABELS[x.network_source]||meta.networkSourceLabel;
+  $("coinSubtitle").textContent=meta.subtitle;
+  $("minerLogSubtitle").textContent=meta.logSubtitle;
+  $("tab-best").classList.remove("hidden");$("tab-block").classList.remove("hidden");
+  $("status").textContent=x.running?"Mining":"Miner offline";$("status").style.background=x.running?"#183b28":"#4a1d24";
+  $("hash").textContent=fmtHash(x.hashrate);$("accepted").textContent=x.accepted??"—";$("rejected").textContent=x.rejected??"—";$("uptime").textContent=fmtTime(x.uptime);$("workerName").textContent=x.worker||"configured worker";$("poolName").textContent=x.pool||"Configured pool";
+  $("bestDiff").textContent=fmtDiff(x.best_diff);$("bestDiffRaw").textContent=Number.isFinite(x.best_diff)?x.best_diff.toLocaleString()+" raw difficulty":"—";$("poolDiff").textContent=fmtDiff(x.pool_diff);$("networkDiff").textContent=fmtDiff(x.network_difficulty);
+  $("networkAlgo").textContent=algoDisplay;
+  $("networkAlgoSub").textContent=meta.name+" • "+algoCode;
+  $("networkUpdated").textContent=x.network_live?("Live • "+sourceLabel+" • updated "+new Date((x.network_updated_at||0)*1000).toLocaleTimeString()):meta.networkUnavailable;
+  $("bestRatio").textContent=Number.isFinite(x.best_diff)&&Number.isFinite(x.network_difficulty)&&x.network_difficulty>0?(x.best_diff/x.network_difficulty*100).toFixed(4)+"%":"—";
+  $("blockBestDiff").textContent=fmtDiff(x.best_diff);$("blockNetworkDiff").textContent=fmtDiff(x.network_difficulty);$("blockHeight").textContent=Number.isFinite(x.network_height)?x.network_height.toLocaleString():"—";
+  $("blockAlgo").textContent=algoDisplay;
+  const found=!!x.block_candidate;
+  $("blockCard").className="card wide "+(found?"found":"notfound");
+  $("blockStatus").textContent=found?"BLOCK CANDIDATE DETECTED":"NO BLOCK FOUND";
+  $("blockReason").textContent=meta.blockUnsupportedReason||(found?"Best share difficulty has reached or exceeded the current network difficulty. Confirm the block on your pool/node.":"Waiting for a share at or above the current network difficulty.");
 }
 async function refreshLogs(forceScroll=false){
 try{

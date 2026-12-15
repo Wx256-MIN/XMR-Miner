@@ -1,25 +1,27 @@
 # RandomX CPU Miner for UmbrelOS
 
-A CPU RandomX miner for UmbrelOS powered by XMRig, with support for Monero (XMR) and Tari (XTM).
+A CPU RandomX miner for UmbrelOS powered by XMRig and `xmrig-zecnero`, with support for Monero (XMR), Tari (XTM), Zephyr (ZEPH), and Zecnero (ZMR).
 
 ## Supported coins
 
-| Coin | Symbol | PoW | XMRig algorithm | Notes |
-|---|---|---|---|---|
-| Monero | XMR | RandomX | `rx/0` | Standard Monero RandomX |
-| Tari | XTM | RandomXT | `rx/0` | Tari-native RandomX pool mining |
+| Coin | Symbol | PoW | Algorithm | Miner binary | Notes |
+|---|---|---|---|---|---|
+| Monero | XMR | RandomX | `rx/0` | `/opt/xmrig` | Standard Monero RandomX (`--coin=monero`) |
+| Tari | XTM | RandomXT | `rx/0` | `/opt/xmrig` | Tari-native RandomX pool mining |
+| Zephyr | ZEPH | RandomX | `rx/0` | `/opt/xmrig` | Zephyr RandomX pool mining |
+| Zecnero | ZMR | RandomX | `rx/zecnero2` | `/opt/xmrig-zecnero` | Zecnero RandomX via `xmrig-zecnero` |
 
-Tari mainnet has separate PoW lanes, including Monero merge-mined RandomX and Tari-native RandomX (RandomXT). Tari documents RandomXT as its native RandomX proof-of-work, and its current mining software supports `RandomXT`. Tari also made its RandomX PoW compatible with XMRig. citeturn6search2turn6search9
+Tari mainnet has separate PoW lanes, including Monero merge-mined RandomX and Tari-native RandomX (RandomXT). Tari documents RandomXT as its native RandomX proof-of-work, and its current mining software supports `RandomXT`. Tari also made its RandomX PoW compatible with XMRig.
 
 ## Features
-- XMRig 6.26.0
-- Monero RandomX CPU mining
-- Tari RandomXT CPU mining
+- XMRig 6.26.0 and `xmrig-zecnero` built from source
+- Monero RandomX, Tari RandomXT, Zephyr RandomX, and Zecnero (`rx/zecnero2`) CPU mining
 - AMD64 and ARM64 builds
 - Coin selector in the setup wizard
-- Pool, wallet, worker and CPU-thread configuration
+- Pool, wallet, worker, CPU-thread, and donation configuration
 - XMRig HTTP API on port 8080
 - Persistent `/data` volume
+- No hardcoded `/dev/cpu/*/msr` device mappings in `docker-compose.yml`, allowing installation on all Umbrel hosts regardless of core count or host `msr` module state
 - Docker Compose support for testing outside Umbrel
 
 ## Tari network difficulty
@@ -52,6 +54,16 @@ Select **Monero (XMR) — RandomX**. The miner uses:
     --algo=rx/0
     --coin=monero
 
+## Zecnero mining configuration
+
+Select **Zecnero (ZMR) — RandomX (rx/zecnero2)**. The miner uses `/opt/xmrig-zecnero` with:
+
+    --algo=rx/zecnero2
+
+and omits `--coin=`. Donation defaults to `0%` for Zecnero because `xmrig-zecnero` recommends `0%` donation to avoid Monero dataset rebuilds.
+
+Live Zecnero network difficulty is read from `https://explorer.zecnero.org/api/v1/difficulty` with fallback to `https://pool.zecnero.org/api/stats`.
+
 ## Important Tari distinction
 
 Tari supports both **RandomX-M (Monero merge-mined)** and **RandomX-T (Tari-native)** as separate PoW lanes. This app's Tari mode is for **Tari-native RandomXT pool mining**, not Monero merge mining. Tari's merge-mining proxy is a separate setup and is not enabled by this app. citeturn6search0turn6search2
@@ -81,7 +93,7 @@ Stop it with:
 
 ## ARM64 build
 
-The project builds XMRig from source in Docker for Linux AMD64 and ARM64 instead of relying on a prebuilt architecture-specific archive.
+The project builds XMRig and `xmrig-zecnero` from source in Docker for Linux AMD64 and ARM64 instead of relying on prebuilt architecture-specific archives.
 
 ## Performance
 
@@ -97,7 +109,7 @@ Do not expose the XMRig HTTP API to the public internet. Keep port 8080 on your 
 
 ## Umbrel dashboard
 
-Install `wx256-xmr-miner` from the Wx256 Community App Store. Open the app from the Umbrel dashboard, select XMR or XTM, configure the pool and wallet, and start mining.
+Install `wx256-xmr-miner` from the Wx256 Community App Store. Open the app from the Umbrel dashboard, select XMR, XTM, ZEPH, or ZMR, configure the pool and wallet, and start mining.
 
 ## License
 

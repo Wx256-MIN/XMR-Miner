@@ -45,6 +45,24 @@ COINS = {
         "wallet_label": "Zephyr wallet address",
         "wallet_placeholder": "ZEPH wallet address",
     },
+    "zmr": {
+        "name": "Zecnero",
+        "symbol": "ZMR",
+        "algorithm": "rx/zecnero2",
+        "algorithm_name": "RandomX (rx/zecnero2)",
+        "coin_arg": None,
+        "miner_bin": "/opt/xmrig-zecnero",
+        "default_donate": 0,
+        "wallet_label": "Zecnero wallet address",
+        "wallet_placeholder": "nu1... (or pool account)",
+    },
+}
+
+DEFAULT_NETWORK_SOURCES = {
+    "xmr": "xmrig-network-api",
+    "tari": "kryptex-page",
+    "zeph": "kryptex-zeph-chart",
+    "zmr": "zecnero-explorer",
 }
 
 DEFAULT_COIN = "xmr"
@@ -154,7 +172,8 @@ def start_miner():
 
     try:
         threads = int(cfg.get("threads", 0))
-        donate = int(cfg.get("donate_level", 1))
+        donate_val = cfg.get("donate_level")
+        donate = int(coin_cfg.get("default_donate", 1) if donate_val is None else donate_val)
     except (TypeError, ValueError):
         return False, "CPU threads and donation level must be valid numbers"
     if threads < 0 or threads > 1024:
@@ -162,8 +181,9 @@ def start_miner():
     if donate < 0 or donate > 100:
         return False, "Donation level must be between 0 and 100"
 
+    miner_bin = coin_cfg.get("miner_bin", MINER)
     args = [
-        MINER,
+        miner_bin,
         "--url=" + str(cfg["pool"]).strip(),
         "--algo=" + coin_cfg["algorithm"],
         "--user=" + str(cfg["wallet"]).strip(),
@@ -457,12 +477,62 @@ def fetch_zeph_network(cfg):
     return None
 
 
+def fetch_zmr_network(cfg=None):
+    def parse_positive_number(value):
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, (int, float)):
+            return value if value > 0 and value != float("inf") else None
+        if isinstance(value, str):
+            try:
+                num = float(value.replace(",", "").strip())
+                return num if num > 0 and num != float("inf") else None
+            except ValueError:
+                return None
+        return None
+
+    try:
+        data = fetch_json("https://explorer.zecnero.org/api/v1/difficulty", timeout=8)
+        if isinstance(data, dict):
+            difficulty = parse_positive_number(data.get("expected_hashes_per_block"))
+            if difficulty is not None:
+                return {
+                    "difficulty": difficulty,
+                    "height": data.get("height"),
+                    "algo": "rx/zecnero2",
+                    "source": "zecnero-explorer",
+                }
+    except Exception:
+        pass
+
+    try:
+        data = fetch_json("https://pool.zecnero.org/api/stats", timeout=8)
+        if isinstance(data, dict):
+            network = data.get("network")
+            if isinstance(network, dict):
+                difficulty = parse_positive_number(network.get("difficulty"))
+                if difficulty is not None:
+                    return {
+                        "difficulty": difficulty,
+                        "height": network.get("height"),
+                        "algo": "rx/zecnero2",
+                        "source": "zecnero-pool",
+                    }
+    except Exception:
+        pass
+
+    return None
+
+
 def fetch_network():
     cfg = load_config()
-    if get_coin_config(cfg) == "tari":
+    coin = get_coin_config(cfg)
+    if coin == "tari":
         return fetch_tari_network(cfg)
-    if get_coin_config(cfg) == "zeph":
+    if coin == "zeph":
         return fetch_zeph_network(cfg)
+    if coin == "zmr":
+        return fetch_zmr_network(cfg)
 
     try:
         data = fetch_json(NETWORK_API, timeout=5)
@@ -576,7 +646,7 @@ def get_stats():
         network_updated_at = network_cache.get("ts") or None
 
     block_candidate = (
-        coin == "xmr"
+        coin in ("xmr", "zmr")
         and isinstance(best_diff, (int, float))
         and isinstance(network_diff, (int, float))
         and network_diff > 0
@@ -602,7 +672,7 @@ def get_stats():
         "network_height": network_height,
         "network_updated_at": network_updated_at if network else None,
         "network_live": bool(network.get("difficulty")),
-        "network_source": (network.get("source") or ("kryptex-page" if coin == "tari" else "kryptex-zeph-chart")) if coin in ("tari", "zeph") else "xmrig-network-api",
+        "network_source": network.get("source") or DEFAULT_NETWORK_SOURCES.get(coin),
         "block_candidate": block_candidate,
     }
 
@@ -711,7 +781,9 @@ class Handler(BaseHTTPRequestHandler):
             wallet = str(body.get("wallet", "")).strip()
             worker = str(body.get("worker", "umbrel")).strip() or "umbrel"
             threads = int(body.get("threads", 0))
-            donate = int(body.get("donate_level", 1))
+            default_donate = COINS[coin].get("default_donate", 1)
+            donate_raw = body.get("donate_level")
+            donate = int(default_donate if donate_raw is None else donate_raw)
 
             if not pool or not wallet:
                 raise ValueError("Pool URL and wallet/username are required")
@@ -748,5 +820,6 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-threading.Thread(target=network_refresh_loop, daemon=True).start()
-ThreadingHTTPServer(("0.0.0.0", 80), Handler).serve_forever()
+if __name__ == "__main__":
+    threading.Thread(target=network_refresh_loop, daemon=True).start()
+    ThreadingHTTPServer(("0.0.0.0", 80), Handler).serve_forever()

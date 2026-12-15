@@ -1,16 +1,16 @@
 # RandomX CPU Miner for UmbrelOS
 
-A focused XMRig-based CPU mining dashboard for **Monero (XMR), Tari (XTM), and Zephyr (ZEPH)**. This project ships only the RandomX-family XMRig engine.
+A focused XMRig-based CPU mining dashboard for **Monero (XMR), Tari (XTM), Zephyr (ZEPH), and Zecnero (ZMR)**. This project ships RandomX-family XMRig engines (`xmrig` and `xmrig-zecnero`).
 
 ## Features
 
-- XMRig 6.26.0 built from source for Linux AMD64 and ARM64.
-- Monero RandomX, Tari-native RandomXT pool mining, and Zephyr RandomX.
+- XMRig 6.26.0 and `xmrig-zecnero` (pinned upstream commit) built from source for Linux AMD64 and ARM64.
+- Monero RandomX, Tari-native RandomXT pool mining, Zephyr RandomX, and Zecnero (`rx/zecnero2`) mining.
 - Live hashrate, accepted/rejected shares, uptime, pool connection, and rolling miner logs.
 - Best share difficulty, current pool difficulty, live network difficulty, and best/network ratio.
 - Block-candidate indicator based on best share versus network difficulty; final confirmation remains with the pool or node.
 - Automatic dashboard refresh and persistent `/data` configuration.
-- MSR compatibility handling for hosts where MSR writes are already enabled.
+- MSR compatibility handling for hosts where MSR writes are already enabled, without hardcoded `/dev/cpu/*/msr` device mappings in `docker-compose.yml`.
 
 ## Setup
 
@@ -19,6 +19,7 @@ Install the app from the Wx256 Community App Store, open **RandomX CPU Miner**, 
 - **Monero:** XMRig uses `--algo=rx/0` and `--coin=monero`.
 - **Tari:** uses `--algo=rx/0` without forcing the Monero coin argument, for Tari-native RandomXT pool work.
 - **Zephyr:** uses XMRig RandomX with the Zephyr coin setting.
+- **Zecnero:** uses `xmrig-zecnero` (`/opt/xmrig-zecnero`) with `--algo=rx/zecnero2` (without `--coin=`) and defaults donation to `0%` to avoid Monero dataset rebuilds.
 
 The dashboard stores configuration in `/data/config.json`. Legacy Scrypt engine selections from older builds fall back to Monero/XMRig and can be reconfigured in the setup page.
 
@@ -32,7 +33,7 @@ Never enter a seed phrase or private key. Only a payout wallet address is needed
 
 ## Development
 
-The Docker build compiles XMRig from the pinned upstream release. GitHub Actions builds and publishes the image for `linux/amd64` and `linux/arm64`.
+The Docker build compiles XMRig and `xmrig-zecnero` from pinned upstream revisions. GitHub Actions builds and publishes the image for `linux/amd64` and `linux/arm64`.
 
 - [Docker build workflow](.github/workflows/build.yml)
 - [Third-party notices](wx256-xmr-miner/THIRD_PARTY_NOTICES.md)
@@ -40,4 +41,4 @@ The Docker build compiles XMRig from the pinned upstream release. GitHub Actions
 
 ## License
 
-The dashboard and integration code is provided under the repository's MIT license. XMRig remains subject to its upstream GPL-3.0 license.
+The dashboard and integration code is provided under the repository's MIT license. XMRig and `xmrig-zecnero` remain subject to their upstream GPL-3.0 licenses.
